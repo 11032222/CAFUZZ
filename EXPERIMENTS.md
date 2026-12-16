@@ -415,9 +415,36 @@ random 臂在 k=0 不消耗随机数，保证与 A 臂同 seed 的首轮插墙�
 |---|---|
 | ROS | Noetic（`/opt/ros/noetic/setup.bash`） |
 | EGO | `~/ego-planner/devel/setup.bash` |
-| 仿真/规划器 | `~/dpfuzzer_ws/devel/setup.bash --extend` |
+| 仿真/规划器 | `~/dpfuzzer_ws/devel/setup.bash --extend`（包已 vendor 进 `third_party/dpfuzzer`，见下方构建步骤） |
+| 点云 | `map3_maze` 需要 `third_party/dpfuzzer_repo/RQ1/src/type1/map.npy`（已入库，22196×3 float64）；`map2_walls` 纯 OBB 不需要 |
 | Python | 3.8+，仅标准库 + numpy（无额外 pip 依赖） |
 | 镜像 | ego-planner 的 cmake 编译是上云主要时间成本，**镜像内预编好**，不要每次重编 |
+
+**DPFuzzer 依赖已 vendor 进仓库**（`third_party/`，无公开 artifact 可拉）：
+
+| 路径 | 内容 |
+|---|---|
+| `third_party/dpfuzzer/` | catkin 包：`package.xml` / `CMakeLists.txt` / `scripts/`（含 `EgoPlannerExecutor` 所在的 `dp_executor.py`，及其依赖 `dp_detector.py` / `dp_scenario.py`）/ `launch/`（`sim.launch`→`simulator.xml`、`planner.launch`→`advanced_param.xml`） |
+| `third_party/dpfuzzer_repo/RQ1/src/type1/map.npy` | RQ1 type1 迷宫点云 |
+
+代码里写死了两个绝对路径（`~/dpfuzzer_ws/src/dpfuzzer/scripts`、`~/dpfuzzer_repo/RQ1/src/type1/map.npy`），
+所以云上用**软链**把 vendor 内容挂到这两个位置即可，**无需改代码**：
+
+```bash
+# 在 CAFUZZ 仓库根目录执行
+mkdir -p ~/dpfuzzer_ws/src ~/dpfuzzer_repo/RQ1/src/type1
+ln -sfn "$(pwd)/third_party/dpfuzzer" ~/dpfuzzer_ws/src/dpfuzzer
+ln -sfn "$(pwd)/third_party/dpfuzzer_repo/RQ1/src/type1/map.npy" \
+        ~/dpfuzzer_repo/RQ1/src/type1/map.npy
+
+# 构建 catkin 包（dpfuzzer 是纯 Python + launch，编译很快）
+source /opt/ros/noetic/setup.bash
+source ~/ego-planner/devel/setup.bash
+cd ~/dpfuzzer_ws && catkin_make
+```
+
+> ego-planner 本体**不在本仓库**，走公开仓库 ZJU-FAST-Lab/ego-planner 克隆并编译到 `~/ego-planner`；
+> 只有 dpfuzzer 与点云是无公开地址、必须随仓库分发的部分。
 
 ### 8.2 启动前检查
 

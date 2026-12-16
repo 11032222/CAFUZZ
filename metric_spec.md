@@ -648,6 +648,10 @@ campaign 级记录：`stop_reason`（细分 `pool_empty` / `all_infeasible`）�
 
 1. **ROS Noetic** + `ego-planner` + `dpfuzzer` 工作空间编译完成：
    `source /opt/ros/noetic/setup.bash`、`~/ego-planner/devel/setup.bash`、`~/dpfuzzer_ws/devel/setup.bash --extend`；
+   - `ego-planner` 走公开仓库（ZJU-FAST-Lab）编译到 `~/ego-planner`；
+   - **`dpfuzzer` 与 RQ1 点云已 vendor 进本仓库** `third_party/`（无公开 artifact）：
+     按 `EXPERIMENTS.md` §8.1 软链到 `~/dpfuzzer_ws/src/dpfuzzer` 与 `~/dpfuzzer_repo/RQ1/src/type1/map.npy` 后 `catkin_make`；
+   - `map2_walls` 是纯 OBB 场景（不需要 `--cloud`），但 `dp_executor.py` 仍必须可用；`map3_maze` 额外需要点云；
 2. **镜像预构建**：ego-planner 的 cmake 编译是上云的主要时间成本，**镜像里预先编好**，不要每次重编；
 3. `ROS_LOG_DIR` / `ROS_HOME` 必须指向可写目录（否则 `~/.ros` 只读会抛 `PermissionError`）：
    ```bash

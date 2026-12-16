@@ -1,0 +1,25 @@
+<launch>
+  <!-- simulator + depth camera only: lets the planner build its map before takeoff -->
+
+  <arg name="map_size_x" default="40.0"/>
+  <arg name="map_size_y" default="24.0"/>
+  <arg name="map_size_z" default=" 2"/>
+
+  <arg name="odom_topic" default="visual_slam/odom0"/>
+
+  <arg name="init_x" default="2.0"/>
+  <arg name="init_y" default="5.0"/>
+  <arg name="init_z" default="1.5"/>
+
+  <include file="$(find dpfuzzer)/launch/simulator.xml">
+    <arg name="map_size_x_" value="$(arg map_size_x)"/>
+    <arg name="map_size_y_" value="$(arg map_size_y)"/>
+    <arg name="map_size_z_" value="$(arg map_size_z)"/>
+
+    <arg name="init_x" value="$(arg init_x)"/>
+    <arg name="init_y" value="$(arg init_y)"/>
+    <arg name="init_z" value="$(arg init_z)"/>
+
+    <arg name="odometry_topic" value="$(arg odom_topic)"/>
+  </include>
+</launch>
