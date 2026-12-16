@@ -1,0 +1,23 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# ---- 实验结果（云上重新生成，不入库）----
+# 只保留标定文件，超时阈值依赖它；其余结果与索引都按需重建
+result/*.json
+result/**/*.json
+!result/baseline_*.json
+*.npz
+
+# 误放在根目录的结果文件
+/2*_ego_fuzz_*.json
+
+# ---- 临时/日志 ----
+*.log
+ROS_LOG_DIR/
+.cache/
+
+# ---- 系统 ----
+.DS_Store
+Thumbs.db

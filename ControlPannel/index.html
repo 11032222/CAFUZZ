@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CAFUZZ 控制台</title>
+<style>
+  :root{
+    --bg:#0e1116; --panel:#161b22; --panel2:#1b2229; --line:#232a33;
+    --text:#e6edf3; --muted:#8b949e; --dim:#5b6570;
+    --green:#2ea043; --amber:#d29922; --red:#f85149; --blue:#58a6ff; --orange:#f78166;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--text);
+       font:14px/1.5 "PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+       display:flex;flex-direction:column;overflow:hidden}
+  header{height:58px;flex:0 0 auto;display:flex;align-items:center;gap:16px;
+         padding:0 18px;border-bottom:1px solid var(--line);background:var(--panel)}
+  .brand{font-weight:600;letter-spacing:.5px}
+  .brand small{color:var(--muted);font-weight:400;margin-left:8px}
+  .tabs{display:flex;gap:6px;margin-left:8px}
+  .tab{padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:transparent;
+       color:var(--muted);cursor:pointer;font-size:13px}
+  .tab:hover{border-color:#3a444f;color:var(--text)}
+  .tab.on{background:#1f6feb22;border-color:#2f81f7;color:#c9d1d9}
+  .spacer{flex:1}
+  .hint{color:var(--dim);font-size:12px}
+  main{flex:1;display:grid;grid-template-columns:1fr 400px;min-height:0}
+  .stage{position:relative;min-width:0;min-height:0;background:#0b0f14}
+  #map{width:100%;height:100%;display:block}
+  .legend{position:absolute;left:14px;bottom:12px;display:flex;flex-wrap:wrap;gap:12px;
+          font-size:12px;color:var(--muted);background:#0b0f14cc;padding:8px 10px;
+          border:1px solid var(--line);border-radius:8px;backdrop-filter:blur(4px)}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+  aside{display:flex;flex-direction:column;gap:0;border-left:1px solid var(--line);
+        background:var(--panel);min-height:0;overflow-y:auto}
+  .panel{padding:14px 16px;border-bottom:1px solid var(--line)}
+  .panel h3{margin:0 0 10px;font-size:13px;font-weight:600;color:#c9d1d9;
+            display:flex;align-items:center;gap:8px}
+  .panel h3 span{color:var(--muted);font-weight:400;font-size:12px}
+  #chart{width:100%;height:190px;display:block;background:var(--panel2);
+         border:1px solid var(--line);border-radius:8px}
+  #chartDense{width:100%;height:130px;display:block;background:var(--panel2);
+              border:1px solid var(--line);border-radius:8px}
+  .kv{display:grid;grid-template-columns:repeat(2,1fr);gap:6px 10px;margin-top:10px;
+      font-family:var(--mono);font-size:12px}
+  .kv div{display:flex;justify-content:space-between;gap:6px;padding:3px 6px;
+          background:var(--panel2);border-radius:4px}
+  .kv b{color:var(--muted);font-weight:400}
+  .kv i{font-style:normal;color:var(--text)}
+  #iters{display:flex;flex-direction:column;gap:6px}
+  .iter{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);
+        border-radius:6px;cursor:pointer;background:var(--panel2)}
+  .iter:hover{border-color:#3a444f}
+  .iter.on{border-color:#2f81f7;background:#1f6feb18}
+  .iter .k{font-family:var(--mono);font-size:12px;color:var(--muted);width:34px}
+  .iter .st{font-size:12px}
+  .dot{width:8px;height:8px;border-radius:50%;flex:0 0 auto}
+  .iter .meta{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--dim)}
+  .desc{color:var(--muted);font-size:12px;line-height:1.6}
+  footer{height:56px;flex:0 0 auto;display:flex;align-items:center;gap:12px;padding:0 18px;
+         border-top:1px solid var(--line);background:var(--panel)}
+  button#play{width:36px;height:32px;border-radius:6px;border:1px solid var(--line);
+              background:#1f6feb22;color:#c9d1d9;cursor:pointer;font-size:13px}
+  button#play:hover{border-color:#2f81f7}
+  #scrub{flex:1;accent-color:#2f81f7}
+  #clock{font-family:var(--mono);font-size:12px;color:var(--muted);width:150px;text-align:right}
+  .tag{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;
+       border:1px solid var(--line);color:var(--muted)}
+  .badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;
+         border:1px solid;font-weight:600;line-height:1.6}
+  .cnote{font-size:11px;line-height:1.6;color:var(--blue);margin:0 0 8px;padding:5px 8px;
+         border:1px solid #58a6ff44;border-radius:6px;background:#58a6ff10}
+  #mapDesc{max-width:460px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .hist{display:flex;flex-direction:column;gap:4px;max-height:240px;overflow-y:auto}
+  .hrow{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;padding:6px 8px;
+        border:1px solid var(--line);border-radius:6px;background:var(--panel2);font-size:12px}
+  .hrow.load{cursor:pointer}
+  .hrow.load:hover{border-color:#3a444f}
+  .hrow.on{border-color:#2f81f7;background:#1f6feb18}
+  .hrow .ht{font-family:var(--mono);font-size:11px;color:var(--muted)}
+  .hrow .hb{color:var(--text)}
+  .hrow .hs{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--dim)}
+  .hrow .star{flex:0 0 auto;cursor:pointer;color:var(--dim);font-size:13px;line-height:1;
+              padding:0 2px;user-select:none}
+  .hrow .star:hover{color:#f0b429}
+  .hrow .star.on{color:#f0b429}
+  .hdiv{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--dim);padding:2px}
+  .hdiv::after{content:"";flex:1;height:1px;background:var(--line)}
+  .hempty{color:var(--dim);font-size:12px;padding:6px 8px}
+  button.mini{padding:5px 10px;border:1px solid var(--line);border-radius:6px;background:transparent;
+              color:var(--muted);cursor:pointer;font-size:12px}
+  button.mini:hover{border-color:#3a444f;color:var(--text)}
+  button.mini.on{border-color:#f0b429;color:#f0b429;background:#f0b42914}
+  #favToggle{margin-left:auto}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">CAFUZZ <small>碰撞余量 fuzz 控制台</small></div>
+  <div class="tabs" id="mapTabs"></div>
+  <div class="spacer"></div>
+  <div class="hint" id="builtAt"></div>
+  <div class="hint" id="mapDesc"></div>
+  <button class="mini" id="reloadBtn" title="重新读取 result/index.json">刷新数据</button>
+</header>
+
+<main>
+  <section class="stage">
+    <canvas id="map"></canvas>
+    <div class="legend">
+      <span><i style="background:#57606a"></i>静态障碍</span>
+      <span><i style="background:#f78166"></i>插入墙</span>
+      <span><i style="background:#58a6ff"></i>当前轨迹</span>
+      <span><i style="background:#2b3a4d"></i>历史轨迹</span>
+      <span><i style="background:#f0b429"></i>q / 选中点</span>
+      <span><i style="background:#d2a8ff"></i>修正窗口（n 点）</span>
+      <span><i style="background:#8b949e;border-radius:50%"></i>感知范围</span>
+    </div>
+  </section>
+
+  <aside>
+    <div class="panel">
+      <h3>时序指标 <span>L*(t) 越小越危险</span></h3>
+      <canvas id="chart"></canvas>
+      <div class="kv" id="readout"></div>
+    </div>
+    <div class="panel">
+      <h3>稠密序列 <span>局部地图更新（10 Hz，仅观察）</span></h3>
+      <canvas id="chartDense"></canvas>
+    </div>
+    <div class="panel">
+      <h3>迭代 <span id="iterCount"></span> <span id="outcomeTag" class="badge" style="display:none"></span></h3>
+      <div id="congestionNote" class="cnote" style="display:none"></div>
+      <div id="iters"></div>
+    </div>
+    <div class="panel">
+      <h3>运行历史 <span id="histCount"></span>
+        <button class="mini" id="favToggle" title="只看收藏的任务">★ 收藏<span id="favCount"></span></button>
+      </h3>
+      <div id="history" class="hist"></div>
+    </div>
+    <div class="panel">
+      <h3>场景</h3>
+      <div class="desc" id="sceneDesc"></div>
+    </div>
+  </aside>
+</main>
+
+<footer>
+  <button id="play">▶</button>
+  <input id="scrub" type="range" min="0" max="1000" value="0">
+  <div id="clock">t = 0.00 / 0.00 s</div>
+</footer>
+
+<script>
+(function(){
+  "use strict";
+  const $ = (s)=>document.querySelector(s);
+  const C = {bg:"#0b0f14", wall:"#57606a", grid:"#30363d", traj:"#58a6ff", hist:"#2b3a4d",
+             sense:"#8b949e", q:"#f0b429", ins:"#f78166", win:"#d2a8ff", start:"#2ea043", goal:"#f85149",
+             text:"#e6edf3", muted:"#8b949e", line:"#232a33", panel2:"#1b2229"};
+  const R_SENSE = 4.0, DT = 0.05;
+
+  const S = { id:null, bundle:null, item:null, k:0, t:0, playing:false, hover:null, drag:false };
+
+  /* ---------- 运行时数据（fetch result/ 与 data/demo.json） ---------- */
+  const DATA = {};            // id -> bundle
+  let DEMOS = [];             // 示例地图清单
+  let RESULTS = [];           // result/index.json 条目
+  let STAMP = null, BUILT_AT = "";
+
+  const mapCv = $("#map"), chartCv = $("#chart");
+  const denseCv = $("#chartDense"), dctx = denseCv.getContext("2d");
+  const mctx = mapCv.getContext("2d"), cctx = chartCv.getContext("2d");
+  let base = document.createElement("canvas");
+  let fit = {s:1, ox:0, oy:0, w:0, h:0};
+
+  /* ---------- 尺寸 ---------- */
+  function resize(){
+    if (!S.bundle) return;
+    const dpr = window.devicePixelRatio || 1;
+    const r = mapCv.getBoundingClientRect();
+    mapCv.width = Math.max(1, r.width*dpr); mapCv.height = Math.max(1, r.height*dpr);
+    mctx.setTransform(dpr,0,0,dpr,0,0);
+    const rc = chartCv.getBoundingClientRect();
+    chartCv.width = Math.max(1, rc.width*dpr); chartCv.height = Math.max(1, rc.height*dpr);
+    cctx.setTransform(dpr,0,0,dpr,0,0);
+    const rd = denseCv.getBoundingClientRect();
+    denseCv.width = Math.max(1, rd.width*dpr); denseCv.height = Math.max(1, rd.height*dpr);
+    dctx.setTransform(dpr,0,0,dpr,0,0);
+    computeFit(r.width, r.height);
+    renderBase(r.width, r.height);
+    draw(); chart(); readout();
+  }
+
+  function computeFit(W,H){
+    const b = S.bundle.map.bounds, pad = 28;
+    const bw = b[2]-b[0], bh = b[3]-b[1];
+    const s = Math.min((W-2*pad)/bw, (H-2*pad)/bh);
+    fit = { s, ox: pad + (W-2*pad-bw*s)/2, oy: H - pad - (H-2*pad-bh*s)/2, w:W, h:H };
+  }
+  const X = (x)=> fit.ox + (x - S.bundle.map.bounds[0]) * fit.s;
+  const Y = (y)=> fit.oy - (y - S.bundle.map.bounds[1]) * fit.s;
+
+  /* ---------- 静态底图 ---------- */
+  function renderBase(W,H){
+    const dpr = window.devicePixelRatio || 1;
+    base.width = Math.max(1, W*dpr); base.height = Math.max(1, H*dpr);
+    const g = base.getContext("2d");
+    g.setTransform(dpr,0,0,dpr,0,0);
+    g.clearRect(0,0,W,H);
+    const mp = S.bundle.map;
+    // 栅格地图
+    if (mp.grid){
+      const gr = mp.grid, cw = gr.res*fit.s;
+      g.fillStyle = "#39424d";
+      for (let j=0;j<gr.ny;j++){
+        const row = gr.rows[j];
+        for (let i=0;i<gr.nx;i++){
+          if (row.charCodeAt(i)===49){
+            g.fillRect(X(gr.x0+i*gr.res), Y(gr.y0+(j+1)*gr.res), Math.max(cw,1), Math.max(cw,1));
+          }
+        }
+      }
+    }
+    // OBB 障碍
+    g.fillStyle = C.wall; g.strokeStyle = "#6e7681"; g.lineWidth = 1;
+    for (const o of mp.obstacles){
+      g.save(); g.translate(X(o.cx), Y(o.cy)); g.rotate(-o.angle);
+      const w = o.hl*2*fit.s, h = o.ht*2*fit.s;
+      g.fillRect(-w/2,-h/2,w,h); g.strokeRect(-w/2,-h/2,w,h); g.restore();
+    }
+    // 起终点
+    const dot=(p,col)=>{ g.beginPath(); g.arc(X(p[0]),Y(p[1]),7,0,7); g.fillStyle=col; g.fill();
+      g.strokeStyle="#0b0f14"; g.lineWidth=2; g.stroke(); };
+    dot(mp.start, C.start); dot(mp.goal, C.goal);
+    g.font = "12px ui-monospace,Menlo,monospace";
+    g.fillStyle = C.muted;
+    g.fillText("S", X(mp.start[0])+10, Y(mp.start[1])-9);
+    g.fillText("G", X(mp.goal[0])+10, Y(mp.goal[1])-9);
+  }
+
+  /* ---------- 动态层 ---------- */
+  function iter(){ return S.bundle.iterations[S.k]; }
+
+  function drawWall(o, dashed, label){
+    mctx.save();
+    mctx.translate(X(o.cx), Y(o.cy)); mctx.rotate(-o.angle);
+    const w = o.hl*2*fit.s, h = Math.max(o.ht*2*fit.s, 2);
+    mctx.fillStyle = dashed ? "#f7816633" : "#f78166";
+    mctx.strokeStyle = C.ins; mctx.lineWidth = 1.5;
+    if (dashed) mctx.setLineDash([5,4]);
+    mctx.fillRect(-w/2,-h/2,w,h); mctx.strokeRect(-w/2,-h/2,w,h);
+    mctx.restore();
+    if (label){
+      mctx.fillStyle = C.ins; mctx.font = "11px ui-monospace,Menlo,monospace";
+      mctx.fillText(label, X(o.cx)+6, Y(o.cy)-8);
+    }
+  }
+
+  function trajAt(t){
+    const tr = iter().traj; if (!tr.length) return null;
+    const i = Math.max(0, Math.min(tr.length-1, Math.round(t/DT)));
+    return tr[i];
+  }
+
+  function draw(){
+    if (!S.bundle) return;
+    const W = fit.w, H = fit.h;
+    mctx.clearRect(0,0,W,H);
+    mctx.drawImage(base, 0,0, W,H);
+
+    // 历史轨迹
+    mctx.strokeStyle = C.hist; mctx.lineWidth = 1.5;
+    for (let k=0;k<S.k;k++){
+      const tr = S.bundle.iterations[k].traj; if (tr.length<2) continue;
+      mctx.beginPath(); mctx.moveTo(X(tr[0][0]),Y(tr[0][1]));
+      for (let i=1;i<tr.length;i++) mctx.lineTo(X(tr[i][0]),Y(tr[i][1]));
+      mctx.stroke();
+    }
+    // 当前轨迹
+    const tr = iter().traj;
+    if (tr.length>1){
+      mctx.strokeStyle = C.traj; mctx.lineWidth = 2.2;
+      mctx.beginPath(); mctx.moveTo(X(tr[0][0]),Y(tr[0][1]));
+      for (let i=1;i<tr.length;i++) mctx.lineTo(X(tr[i][0]),Y(tr[i][1]));
+      mctx.stroke();
+    }
+    // 已插入墙（本轮已存在）与本轮新插入（虚线预览）
+    for (const o of S.bundle.inserted){
+      if (o.k <= S.k) drawWall(o, false, "k"+o.k);
+      else if (o.k === S.k+1) drawWall(o, true, "k"+o.k+" 待插入");
+    }
+    // 选中点
+    const sel = iter().series.find(s=>s.selected);
+    if (sel){
+      mctx.strokeStyle = C.q; mctx.lineWidth = 1.2; mctx.setLineDash([4,4]);
+      mctx.beginPath(); mctx.moveTo(X(sel.x),Y(sel.y)); mctx.lineTo(X(sel.qx),Y(sel.qy)); mctx.stroke();
+      mctx.setLineDash([]);
+      mctx.beginPath(); mctx.arc(X(sel.qx),Y(sel.qy),5,0,7); mctx.fillStyle=C.q; mctx.fill();
+      mctx.fillStyle = C.q; mctx.font="11px ui-monospace,Menlo,monospace";
+      mctx.fillText("t*="+sel.t.toFixed(1)+"s  L*="+sel.L_easy.toFixed(2), X(sel.qx)+8, Y(sel.qy)+16);
+    }
+    // 修正项窗口：选中极值所依赖的最近 n 个候选点（u/j 的取值来源）
+    if (sel && sel.win && sel.win.length > 1){
+      mctx.strokeStyle = C.win; mctx.lineWidth = 1.3; mctx.setLineDash([3,3]);
+      mctx.beginPath();
+      sel.win.forEach((p,i)=> i ? mctx.lineTo(X(p[1]),Y(p[2])) : mctx.moveTo(X(p[1]),Y(p[2])));
+      mctx.stroke(); mctx.setLineDash([]);
+      sel.win.forEach((p,i)=>{
+        mctx.beginPath(); mctx.arc(X(p[1]),Y(p[2]), i===sel.win.length-1?4.5:3, 0, 7);
+        mctx.fillStyle = C.win; mctx.fill();
+        mctx.strokeStyle = "#0b0f14"; mctx.lineWidth = 1; mctx.stroke();
+      });
+      const p0 = sel.win[0], n = (S.bundle.params||{}).n;
+      mctx.fillStyle = C.win; mctx.font = "11px ui-monospace,Menlo,monospace";
+      mctx.fillText("修正窗口 n="+n+"（"+sel.win.length+" 点）", X(p0[1])+6, Y(p0[2])-8);
+    }
+    // 无人机 + 感知范围
+    const p = trajAt(S.t);
+    if (p){
+      mctx.beginPath(); mctx.arc(X(p[0]),Y(p[1]), R_SENSE*fit.s, 0, 7);
+      mctx.strokeStyle = C.sense; mctx.setLineDash([4,5]); mctx.lineWidth=1; mctx.stroke();
+      mctx.setLineDash([]);
+      mctx.beginPath(); mctx.arc(X(p[0]),Y(p[1]),5.5,0,7);
+      mctx.fillStyle = "#e6edf3"; mctx.fill();
+      mctx.strokeStyle = "#0b0f14"; mctx.lineWidth=1.5; mctx.stroke();
+    }
+  }
+
+  /* ---------- 时序曲线 ---------- */
+  function chart(){
+    if (!S.bundle) return;
+    const W = chartCv.clientWidth, H = chartCv.clientHeight;
+    const padL = 40, padR = 12, padT = 12, padB = 24;
+    cctx.clearRect(0,0,W,H);
+    const ser = iter().series;
+    if (!ser.length){
+      cctx.fillStyle = C.muted; cctx.font="12px ui-monospace,Menlo,monospace";
+      cctx.fillText("本轮无候选点", padL, H/2); chartDense(); return;
+    }
+    const t0 = 0, t1 = Math.max(iter().duration||0, ser[ser.length-1].t);
+    let lo = Math.min(...ser.map(s=>s.L_easy)), hi = Math.max(...ser.map(s=>s.L_easy));
+    if (hi-lo < 0.5){ hi += 0.25; lo -= 0.25; }
+    const mx=(t)=> padL + (t-t0)/Math.max(t1-t0,1e-6)*(W-padL-padR);
+    const my=(v)=> H-padB - (v-lo)/Math.max(hi-lo,1e-6)*(H-padT-padB);
+
+    // 网格与刻度
+    cctx.strokeStyle = "#242c36"; cctx.lineWidth=1;
+    cctx.font = "10px ui-monospace,Menlo,monospace"; cctx.fillStyle = C.muted;
+    for (let i=0;i<=4;i++){
+      const v = lo + (hi-lo)*i/4, y = my(v);
+      cctx.beginPath(); cctx.moveTo(padL,y); cctx.lineTo(W-padR,y); cctx.stroke();
+      cctx.fillText(v.toFixed(1), 6, y+3);
+    }
+    cctx.fillText(t0.toFixed(1)+"s", padL-8, H-6);
+    cctx.fillText(t1.toFixed(1)+"s", W-padR-18, H-6);
+
+    // 阈值线
+    const tau = iter().info.tau_scene;
+    if (tau > lo && tau < hi){
+      cctx.strokeStyle = "#d2992266"; cctx.setLineDash([5,4]);
+      cctx.beginPath(); cctx.moveTo(padL,my(tau)); cctx.lineTo(W-padR,my(tau)); cctx.stroke();
+      cctx.setLineDash([]);
+    }
+    // 曲线
+    cctx.strokeStyle = C.traj; cctx.lineWidth = 1.8; cctx.beginPath();
+    ser.forEach((s,i)=> i? cctx.lineTo(mx(s.t),my(s.L_easy)) : cctx.moveTo(mx(s.t),my(s.L_easy)));
+    cctx.stroke();
+    // 点
+    for (const s of ser){
+      cctx.beginPath(); cctx.arc(mx(s.t), my(s.L_easy), s.selected?5:(s.local_min?3.5:2.5), 0, 7);
+      cctx.fillStyle = s.selected ? C.q : (s.valid ? C.traj : "#5b6570");
+      cctx.fill();
+      if (s.selected){ cctx.strokeStyle="#0b0f14"; cctx.lineWidth=2; cctx.stroke(); }
+    }
+    // 游标
+    const cx = mx(Math.min(Math.max(S.t,t0),t1));
+    cctx.strokeStyle = "#e6edf355"; cctx.lineWidth=1;
+    cctx.beginPath(); cctx.moveTo(cx,padT); cctx.lineTo(cx,H-padB); cctx.stroke();
+
+    if (S.hover){
+      cctx.beginPath(); cctx.arc(mx(S.hover.t), my(S.hover.L_easy), 5, 0, 7);
+      cctx.strokeStyle = C.text; cctx.lineWidth = 1.5; cctx.stroke();
+    }
+    chartDense();
+  }
+
+  /* ---------- 稠密序列（局部地图更新，仅观察） ---------- */
+  function chartDense(){
+    if (!S.bundle) return;
+    const W = denseCv.clientWidth, H = denseCv.clientHeight;
+    const padL = 40, padR = 12, padT = 10, padB = 20;
+    dctx.clearRect(0,0,W,H);
+    dctx.font = "11px ui-monospace,Menlo,monospace";
+    const ser = iter().dense || iter().series || [];
+    if (!ser.length){
+      dctx.fillStyle = C.muted;
+      dctx.fillText("本记录无稠密序列（旧结果）", padL, H/2);
+      return;
+    }
+    const t0 = 0, t1 = Math.max(iter().duration||0, ser[ser.length-1].t);
+    let lo = Math.min(...ser.map(s=>s.L_easy)), hi = Math.max(...ser.map(s=>s.L_easy));
+    if (hi-lo < 0.5){ hi += 0.25; lo -= 0.25; }
+    const mx=(t)=> padL + (t-t0)/Math.max(t1-t0,1e-6)*(W-padL-padR);
+    const my=(v)=> H-padB - (v-lo)/Math.max(hi-lo,1e-6)*(H-padT-padB);
+    dctx.strokeStyle = "#242c36"; dctx.lineWidth = 1;
+    dctx.font = "10px ui-monospace,Menlo,monospace"; dctx.fillStyle = C.muted;
+    for (let i=0;i<=2;i++){
+      const v = lo + (hi-lo)*i/2, y = my(v);
+      dctx.beginPath(); dctx.moveTo(padL,y); dctx.lineTo(W-padR,y); dctx.stroke();
+      dctx.fillText(v.toFixed(1), 6, y+3);
+    }
+    dctx.fillText("0s", padL-8, H-6);
+    dctx.fillText(t1.toFixed(1)+"s", W-padR-18, H-6);
+    dctx.strokeStyle = C.sense; dctx.lineWidth = 1.4; dctx.beginPath();
+    ser.forEach((s,i)=> i? dctx.lineTo(mx(s.t),my(s.L_easy)) : dctx.moveTo(mx(s.t),my(s.L_easy)));
+    dctx.stroke();
+    const cx = mx(Math.min(Math.max(S.t,t0),t1));
+    dctx.strokeStyle = "#e6edf355"; dctx.lineWidth = 1;
+    dctx.beginPath(); dctx.moveTo(cx,padT); dctx.lineTo(cx,H-padB); dctx.stroke();
+  }
+
+  /* ---------- 读数 ---------- */
+  function nearestSeries(t){
+    const ser = iter().series; if (!ser.length) return null;
+    let best = ser[0];
+    for (const s of ser) if (Math.abs(s.t-t) < Math.abs(best.t-t)) best = s;
+    return best;
+  }
+  function readout(){
+    const s = S.hover || nearestSeries(S.t);
+    const it = iter();
+    const box = $("#readout");
+    if (!s){
+      box.innerHTML = `<div><b>状态</b><i>${it.status}</i></div>
+                       <div><b>候选</b><i>0</i></div>`;
+      return;
+    }
+    const f=(v,n=2)=> (v===null||v===undefined)?"–":Number(v).toFixed(n);
+    box.innerHTML = `
+      <div><b>t</b><i>${f(s.t,2)}s</i></div>
+      <div><b>L*易侧</b><i>${f(s.L_easy)}m</i></div>
+      <div><b>L*难侧</b><i>${f(s.L_hard)}m</i></div>
+      <div><b>d</b><i>${f(s.d)}m</i></div>
+      <div><b>t_hit</b><i>${f(s.t_hit)}s</i></div>
+      <div><b>t_m</b><i>${f(s.t_m)}s</i></div>
+      <div><b>u 横acc</b><i>${f(s.u,3)}</i></div>
+      <div><b>j 突变</b><i>${f(s.j,3)}</i></div>
+      <div><b>τ_eff</b><i>${f(s.tau_eff)}s</i></div>
+      <div><b>θ</b><i>${f(s.theta*57.3,0)}°</i></div>
+      <div><b>v</b><i>${f(s.v)}m/s</i></div>
+      <div><b>阈值</b><i>${f(it.info.tau_scene)}</i></div>
+      <div><b>判定</b><i>${s.selected?"选中":(s.valid?"有效":"剔除")}</i></div>`;
+  }
+
+  /* ---------- 迭代列表 ---------- */
+  const ST = { reached:["到达", C.green], failed:["失败", C.red], flaky:["抖动", C.amber],
+               blocked:["不可行", C.win], stuck:["卡死", C.red],
+               no_candidate:["无候选", C.amber], timeout:["超时", C.muted] };
+  const PS = { collision:"碰撞", immobility:"停滞", timeout:"超时", reached:"到达", error:"错误" };
+  // campaign 级结果：converged = 全部到达并收敛（未发现规划失败）→ 成功
+  const OUTCOME = {
+    converged:["成功", C.green],
+    oracle:["发现问题", C.red],
+    blocked:["不可行", C.win],
+    no_candidate:["无候选", C.amber],
+    budget:["预算耗尽", C.amber],
+    max_iters:["轮次上限", C.muted],
+    stuck:["卡死", C.red],
+    baseline_failed:["基线失败", C.muted],
+  };
+  function outcomeBadge(code){
+    const oc = code ? OUTCOME[code] : null;
+    return oc ? `<span class="badge" style="color:${oc[1]};border-color:${oc[1]}66">${oc[0]}</span>` : "";
+  }
+  function buildIters(){
+    const box = $("#iters"); box.innerHTML = "";
+    const its = S.bundle.iterations;
+    $("#iterCount").textContent = `共 ${its.length} 轮`;
+    // campaign 级结果徽标（成功 / 发现问题 / 不可行 …）
+    const tag = $("#outcomeTag");
+    const oc = S.bundle.stop_reason ? OUTCOME[S.bundle.stop_reason] : null;
+    if (oc){ tag.style.display=""; tag.style.color=oc[1]; tag.style.borderColor=oc[1]+"66";
+             tag.textContent = oc[0]; }
+    else { tag.style.display="none"; }
+    // 全局拥堵标记：失败轮瓶颈确实低于原图瓶颈（证明是插墙收窄了主通路）
+    const note = $("#congestionNote");
+    const item = S.item;
+    if (item && item.congestion === true && item.fail_clearance != null && item.base_clearance != null){
+      note.style.display="";
+      note.textContent = `全局拥堵触发：失败轮瓶颈 ${Number(item.fail_clearance).toFixed(2)} m，`
+        + `低于原图 ${Number(item.base_clearance).toFixed(2)} m（收窄 `
+        + `${(item.base_clearance - item.fail_clearance).toFixed(2)} m）`;
+    } else { note.style.display="none"; }
+    its.forEach((it,i)=>{
+      const el = document.createElement("div");
+      el.className = "iter" + (i===S.k?" on":"");
+      const st = ST[it.status] || [it.status, C.muted];
+      const ps = it.planner_status ? (" · " + (PS[it.planner_status] || it.planner_status)) : "";
+      const cl = (it.clearance!==null&&it.clearance!==undefined) ? ` · 间隙 ${Number(it.clearance).toFixed(2)}m` : "";
+      el.innerHTML = `<span class="k">k=${it.k}</span>
+        <span class="dot" style="background:${st[1]}"></span>
+        <span class="st">${st[0]}</span>
+        <span class="meta">${it.info.selected_t!==null&&it.info.selected_t!==undefined?("t*="+Number(it.info.selected_t).toFixed(1)+"s"):"–"}
+        · 障碍 ${it.n_obs}${ps}${cl}</span>`;
+      el.onclick = ()=>{ S.k=i; S.t=0; S.hover=null; buildIters(); syncScrub(); draw(); chart(); readout(); };
+      box.appendChild(el);
+    });
+  }
+
+  /* ---------- 运行历史（result/index.json） ---------- */
+  const KIND = { ego_fuzz:"EGO", ego_baseline:"基线", ego_calib:"标定" };
+
+  /* ---------- 收藏（localStorage 持久化，按 run id） ---------- */
+  const FAV_KEY = "cafuzz.favs.v1";
+  let FAVS = new Set();
+  let favOnly = false;
+  function loadFavs(){
+    try { FAVS = new Set(JSON.parse(localStorage.getItem(FAV_KEY) || "[]")); }
+    catch(e){ FAVS = new Set(); }
+  }
+  function saveFavs(){
+    try { localStorage.setItem(FAV_KEY, JSON.stringify([...FAVS])); } catch(e){}
+  }
+  function toggleFav(id){
+    if (FAVS.has(id)) FAVS.delete(id); else FAVS.add(id);
+    saveFavs(); buildHistory();
+  }
+  function updateFavBtn(){
+    $("#favToggle").classList.toggle("on", favOnly);
+    $("#favCount").textContent = FAVS.size ? ` (${FAVS.size})` : "";
+  }
+  function histRow(h){
+    const el = document.createElement("div");
+    el.className = "hrow" + (h.loadable ? " load" : "") + (h.id === S.id ? " on" : "");
+    const seed = (h.seed_value===null || h.seed_value===undefined) ? "" : (" · seed="+h.seed_value);
+    const fav = FAVS.has(h.id);
+    const star = h.loadable
+      ? `<span class="star${fav?" on":""}" title="${fav?"取消收藏":"收藏"}">${fav?"★":"☆"}</span>`
+      : "";
+    // 全局拥堵：插墙确实把原图主通路压窄后才触发失败（区别于局部扰动）
+    const cg = (h.congestion === true && h.fail_clearance != null && h.base_clearance != null)
+      ? `<span class="badge" style="color:${C.blue};border-color:${C.blue}66"
+           title="失败轮瓶颈 ${Number(h.fail_clearance).toFixed(2)} m &lt; 原图 ${Number(h.base_clearance).toFixed(2)} m：插墙收窄了主通路">全局拥堵</span>`
+      : "";
+    const armBadge = h.arm
+      ? `<span class="badge" style="color:${C.muted};border-color:${C.muted}66"
+           title="位置:${h.pos_policy} / 墙长:${h.len_policy}${h.len_policy==="fixed"?"="+h.l_fix+"m":""}${h.fallback?" / 候选回退:"+h.fallback:""}">${h.arm}臂</span>`
+      : "";
+    el.innerHTML = `${star}<span class="ht">${h.time || ""}</span>${armBadge}${outcomeBadge(h.outcome)}${cg}
+      <span class="hb">${KIND[h.kind] || h.kind || ""} · ${h.map || ""}${seed}</span>
+      <span class="hs">${h.summary || ""}</span>`;
+    if (h.loadable){
+      el.onclick = ()=> loadResult(h).catch(e=>{
+        $("#mapDesc").textContent = "读取失败：" + e.message;
+      });
+      const st = el.querySelector(".star");
+      if (st) st.onclick = (e)=>{ e.stopPropagation(); toggleFav(h.id); };
+    }
+    return el;
+  }
+  function buildHistory(){
+    const box = $("#history"); box.innerHTML = "";
+    const hist = RESULTS;
+    const favs = hist.filter(h=>FAVS.has(h.id));
+    $("#histCount").textContent = hist.length ? `共 ${hist.length} 次` : "";
+    updateFavBtn();
+    if (favOnly && !favs.length){
+      const d = document.createElement("div");
+      d.className = "hempty";
+      d.textContent = "还没有收藏：点任务左侧的 ☆ 即可收藏";
+      box.appendChild(d);
+      return;
+    }
+    // 非筛选模式下收藏置顶，并用分隔线隔开
+    const list = favOnly ? favs : (favs.length ? [...favs, ...hist.filter(h=>!FAVS.has(h.id))] : hist);
+    let sepDone = false;
+    list.forEach(h=>{
+      if (!favOnly && favs.length && !FAVS.has(h.id) && !sepDone){
+        const d = document.createElement("div");
+        d.className = "hdiv"; d.textContent = "全部";
+        box.appendChild(d); sepDone = true;
+      }
+      box.appendChild(histRow(h));
+    });
+  }
+
+  /* ---------- 结果同步（运行时 fetch，不再生成 bundle.js） ---------- */
+  async function getJson(url){
+    const r = await fetch(url, {cache:"no-store"});
+    if (!r.ok) throw new Error(url + " HTTP " + r.status);
+    return r.json();
+  }
+  function showBuilt(){
+    $("#builtAt").textContent = BUILT_AT ? ("结果 " + BUILT_AT.slice(5,16)) : "";
+  }
+  async function loadResult(item){
+    if (!DATA[item.id]){
+      const rec = await getJson("../result/" + item.file);
+      DATA[item.id] = rec.payload;
+    }
+    DATA[item.id].__item = item;      // 保留索引里的 congestion 判定字段
+    selectMap(item.id);
+  }
+  async function syncResults(){
+    const idx = await getJson("../result/index.json");
+    const stamp = (idx.built_at || "") + ":" + ((idx.items || []).length);
+    if (stamp === STAMP) return false;
+    STAMP = stamp; BUILT_AT = idx.built_at || "";
+    RESULTS = idx.items || [];
+    showBuilt(); buildHistory();
+    return true;
+  }
+
+  /* ---------- 播放 ---------- */
+  function syncScrub(){
+    const d = iter().duration || 1;
+    $("#scrub").value = Math.round(S.t/d*1000);
+    $("#clock").textContent = `t = ${S.t.toFixed(2)} / ${d.toFixed(2)} s`;
+  }
+  let last = 0;
+  function tick(now){
+    if (!S.playing) return;
+    const dt = Math.min((now-last)/1000, 0.1); last = now;
+    const d = iter().duration || 1;
+    S.t += dt;
+    if (S.t >= d){ S.t = d; S.playing = false; $("#play").textContent = "▶"; }
+    draw(); chart(); readout(); syncScrub();
+    if (S.playing) requestAnimationFrame(tick);
+  }
+  function togglePlay(){
+    if (S.playing){ S.playing=false; $("#play").textContent="▶"; return; }
+    if (S.t >= (iter().duration||1)) S.t = 0;
+    S.playing = true; $("#play").textContent="⏸"; last = performance.now();
+    requestAnimationFrame(tick);
+  }
+
+  /* ---------- 加载 ---------- */
+  function selectMap(id){
+    const b = DATA[id];
+    if (!b) return;
+    S.id = id; S.bundle = b; S.item = b.__item || null;
+    S.k = 0; S.t = 0; S.hover = null; S.playing=false;
+    if (history.replaceState) history.replaceState(null, "", "#"+id);
+    $("#play").textContent = "▶";
+    document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("on", t.dataset.id===id));
+    $("#mapDesc").textContent = S.bundle.map.desc || "";
+    const n = (S.bundle.params||{}).n;
+    $("#sceneDesc").textContent = (S.bundle.map.desc || "") +
+      (n===undefined ? "" : ` · 修正窗口 n=${n}`);
+    buildIters(); resize(); chart(); readout(); syncScrub(); buildHistory();
+  }
+  function buildTabs(){
+    const box = $("#mapTabs");
+    DEMOS.forEach(m=>{
+      const b = document.createElement("button");
+      b.className = "tab"; b.dataset.id = m.id; b.textContent = m.name;
+      b.onclick = ()=> selectMap(m.id);
+      box.appendChild(b);
+    });
+  }
+
+  /* ---------- 事件 ---------- */
+  $("#play").onclick = togglePlay;
+  $("#scrub").oninput = (e)=>{
+    const d = iter().duration || 1;
+    S.t = d * Number(e.target.value) / 1000;
+    S.playing = false; $("#play").textContent="▶";
+    draw(); chart(); readout(); syncScrub();
+  };
+  chartCv.addEventListener("mousemove", (e)=>{
+    const r = chartCv.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    const ser = iter().series;
+    if (!ser.length) return;
+    const padL=40, padR=12, W=r.width;
+    const t0=ser[0].t, t1=ser[ser.length-1].t;
+    const t = t0 + (x-padL)/Math.max(W-padL-padR,1)*(t1-t0);
+    S.hover = nearestSeries(t); chart(); readout();
+  });
+  chartCv.addEventListener("mouseleave", ()=>{ S.hover=null; chart(); readout(); });
+  window.addEventListener("resize", ()=>{ resize(); chart(); });
+  $("#reloadBtn").onclick = ()=> location.reload();
+  $("#favToggle").onclick = ()=>{ favOnly = !favOnly; buildHistory(); };
+
+  loadFavs();
+
+  (async function boot(){
+    try { DEMOS = (await getJson("data/demo.json")).items || []; } catch(e){ DEMOS = []; }
+    await Promise.all(DEMOS.map(async d=>{
+      try { DATA[d.id] = await getJson("data/" + d.file); } catch(e){}
+    }));
+    buildTabs();
+    try { await syncResults(); } catch(e){
+      $("#mapDesc").textContent = "未找到 result/index.json：请从项目根目录启动 http.server";
+    }
+    const hashId = (location.hash||"").replace("#","");
+    const hashItem = RESULTS.find(r=>r.id===hashId);
+    const newest = RESULTS.find(r=>r.loadable);
+    if (hashItem && hashItem.loadable) await loadResult(hashItem);
+    else if (hashId && DATA[hashId]) selectMap(hashId);
+    else if (newest) await loadResult(newest);
+    else if (DEMOS[0]) selectMap(DEMOS[0].id);
+    else if (!RESULTS.length) $("#mapDesc").textContent =
+      "暂无结果：先运行 code/run_ego_fuzz.py --map map2_walls --calibrate 10";
+    setInterval(()=>{ syncResults().catch(()=>{}); }, 3000);
+  })();
+})();
+</script>
+</body>
+</html>
