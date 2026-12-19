@@ -1,7 +1,7 @@
 # CAFUZZ 实验记录
 
 记录 CAFUZZ 在 EGO 规划器上的 fuzz 实验：协议版本、每批次的配置、结果分布与结论。
-指标定义与判停规则见 [metric_spec.md](metric_spec.md)（当前 **v1.1**）。
+指标定义与判停规则见 [metric_spec.md](metric_spec.md)（单机 **v1.1**；集群 3 机适配见 §12 / spec §8.7，v1.2-draft）。
 
 ---
 
@@ -70,6 +70,7 @@
 | 8 | 12-14 16:56–12-15 01:25 | map2_walls | **100** | **消融 C 臂：固定墙长 1.0 m** | 18 | 80 | 2 | 0 | 与 #6/#7 同 seed 配对，见 §5.6 |
 | 9 | 12-15 07:23–16:30（约） | map2_walls | **100** | **候选回退 A+（同轮回退，N=8）** | 7 | 88 | 5 | 0 | 见 §6.4 |
 | 10 | 12-15 16:10–12-16 00:32 | map2_walls | **100** | **候选回退 A~（上一轮重放，bt=2）** | 14 | 84 | 1 | 0 | 另 1 次基线标定失败；回退触发 9 次/7 seed，见 §6.4 |
+| 11 | 12-19 01:34–01:54 | **map2_walls_s3（3机）** | **10** | **集群 A~（v1.2-draft，iters=3）** | 2 | 8 | 0 | 0 | 机间碰撞 2 / 障碍碰撞 5 / timeout 1；见 §12 |
 
 > #2 的 19 次包含修 bug 前的重跑，seed 有重复，仅作过程记录。
 > #4 → #5 的对比说明：仅用公式 `L ≤ L*−2r_s−4g_min` 约束不够，必须直接对全局瓶颈做检查。
@@ -566,4 +567,86 @@ cd .. && python3 -m http.server 8000   # 打开 http://localhost:8000/ControlPan
 - 结果：成功 x / 发现问题 y / 无候选 z / 不可行 w
 - 关键指标：
 - 结论：
+```
+
+---
+
+## 12. 集群适配（3 机 EGO-Swarm，v1.2-draft）
+
+### 12.1 设计与实现
+
+- **地图** `map-swarm/map2_walls_s3.json`：沿用 `map2_walls` 的 S 弯与两道竖墙；第一道墙改为 `cy=6.55, hl=3.45`（贴顶），`bottleneck_clearance` 1.20 → **1.50 m**（与第二道门一致）；3 机三角形队形（边长 1.2 m、朝向 +x）：
+  - D0 start (2.993, 8.200) → goal (17.593, 1.900)
+  - D1 start (1.954, 8.800) → goal (16.554, 2.500)
+  - D2 start (1.954, 7.600) → goal (16.554, 1.300)
+- **代码** `swarm-code/`（`code/` 的完整独立副本，不 import 单机代码）：
+  - `swarm_episode.py`：3 机子进程执行器（私有 roscore、3 机 simulator/planner launch、共享 `/map_generator/global_cloud`、每机独立 `pcl_render_node` + `GridMap`、每机独立 odom `/drone_<i>_visual_slam/odom`）；
+  - `swarm_adapter.py`：父进程 `SwarmPlanner`；
+  - `swarm_fuzz.py`：三机序列联合排序、`need_swarm` 门限、A~ 回退与 k=0 重抽；
+  - `run_swarm_fuzz.py`：CLI（`--calibrate`、`--iters`、`--backtrack` 默认 2、`--clearance` 默认 0.30）。
+- **指标口径**（spec §8.7）：每机 30 Hz 独立算 `L*(t)`；联合排序 key `(local_min 优先, L_easy, drone_id, t, idx)`；`min_L` 为三机联合最小；`need_swarm = r_s+g_min+(n_abreast−1)·d_sep/2 = 1.0 m`（`n_abreast=2, d_sep=1.0`，来自 EGO-Swarm `swarm_clearance*2`）；
+- **失败判定**：静态碰撞 0.15 m（`dp_detector.py` 默认）；机间碰撞 0.30 m（`dp_swarm_executor.py clearance` 默认）；任意一架失败即 oracle，失败即停；机间碰撞单列 `oracle_kind=drone_drone_collision`；到达机悬停并继续参与机间距离检查直到全部到达；
+- **回退**：无候选 → 撤销上一面墙 → 复用上一轮三机序列 → 从 `rank+1` 扫描次优可行候选；k=0 随机墙被撤时在 clean-map 三机序列/轨迹上**重抽随机墙**（不新增 episode）；联合池为空/全不可行才 `no_candidate`；
+- **前端**：`ControlPannel/swarm.html`（三机 L*(t) 曲线、联合/分机信息、迭代列表、运行历史、三机轨迹/插入墙）；`ControlPannel/index.html` 头部新增“集群 (3机)”入口；
+- **结果**：`result-swarm/`（`resultio.py` 的集群副本，索引 `result-swarm/index.json`；`.gitignore` 仅保留 baseline）。
+
+### 12.2 clean-map 标定（真实 EGO-Swarm）
+
+| 地图 | 次数 | 全部到达 | 平均完成 | 超时阈值 | min_swarm_distance | min_distance | 文件 |
+|---|---|---|---|---|---|---|---|
+| map2_walls_s3 | 1 | 1/1 | 38.5 s | 76.9 s | 0.767 m | 0.169 m | `result-swarm/baseline_map2_walls_s3.json` |
+
+> 注意：`min_distance=0.169 m` 接近静态碰撞阈值 0.15 m，clean baseline 存在偶发碰撞风险；正式批量前需补跑 `--calibrate 10` 检查基线失败率。
+
+### 12.3 10 seed 小规模测试（`--iters 3 --backtrack 2`）
+
+运行时间：2026-12-19 01:34–01:54（本机时间）。10 个 seed 最终结果（每 seed 取最新一份；seed 6/7 因 k=0 随机墙重抽修复重跑，seed 4 因回退墙 `k` 字段修复重跑）：
+
+| seed | 结局 | 停止轮 | 插入墙数 | 迭代数 | 失败类型 | 失败机 | 最大轮时长 |
+|---|---|---|---|---|---|---|---|
+| 0 | oracle | k=2 | 2 | 3 | `drone_drone_collision` | D0,D1 | 54.6 s |
+| 1 | oracle | k=1 | 1 | 2 | `obstacle_collision` | D1 | 25.4 s |
+| 2 | oracle | k=2 | 2 | 3 | `timeout` | D0 | 77.5 s |
+| 3 | oracle | k=1 | 1 | 2 | `obstacle_collision` | D1 | 31.6 s |
+| 4 | oracle | k=1 | 1 | 2 | `drone_drone_collision` | D0,D1 | 26.8 s |
+| 5 | max_iters | k=2 | 3 | 3 | – | – | 49.7 s |
+| 6 | max_iters | k=2 | 3 | 3 | – | – | 36.0 s |
+| 7 | oracle | k=2 | 2 | 3 | `obstacle_collision` | D0 | 35.1 s |
+| 8 | oracle | k=1 | 1 | 2 | `obstacle_collision` | D2 | 37.3 s |
+| 9 | oracle | k=1 | 1 | 2 | `obstacle_collision` | D0 | 31.6 s |
+
+汇总（n=10）：
+
+- **发现问题 8/10（80%）**，`max_iters` 2/10（20%），`no_candidate` 0，`blocked` 0，`baseline_failed` 0；
+- oracle 细分：`obstacle_collision` **5**、`drone_drone_collision` **2**、`timeout` **1**；
+- 平均插入墙数 1.70，平均迭代数 2.50，平均最大轮时长 40.6 s；最终 10 个 seed 中 A~ 回退触发 0 次（种子大多在 k≤2 已 oracle/到达上限；早期探索性 seed 4 曾观测到 1 次 k=0 重抽回退）；
+- 标定 clean baseline 各次 `min_swarm_distance` 在 **0.404–0.770 m** 之间（都大于 0.30 m 机间碰撞阈值，但低于 ego-swarm 优化器的 1.0 m 软目标）；静态 `min_distance` 在 seed 4 早期标定中曾为 0.169 m（接近 0.15 m 阈值），clean baseline 仍存在偶发碰撞风险。
+
+**观察与限制**：
+
+1. 小规模仅 3 轮上限，`max_iters` 2 个 seed 不能说明收敛性；检出率 80% 与单机 100-seed 的 75–88% **不可直接比较**（iters、地图、失败判据均不同）；
+2. 初始实现中 k=0 随机墙若一次抽到不可行点就直接 `no_candidate`（seed 6/7），已修为**重抽最多 40 次**直到插入成功，修复后 seed 6 变为 `max_iters`、seed 7 变为 `oracle`；
+3. 2 个 `drone_drone_collision` 中有 1 个发生在 seed 0 的 k=2（D1 已到达悬停，D0 后到碰撞），验证了“到达机悬停参与机间距离检查”的判据有效，也提示需进一步确认 EGO-Swarm 到达后是否仍向其他机广播轨迹；
+4. seed 2 的 `timeout` 轮时长 77.5 s 超过标定阈值 76.9 s，临界超时可能受并发两个 worker 的调度影响（本轮 10 seed 曾用 3 个并行 worker 跑）；
+5. 下一步：用 `--calibrate 10` 重建 3 机基线分布；正式实验建议 100 seed × 30 轮、单机串行/每机 1 worker 以保持墙钟判定一致性，并重跑 v1.1 三项检验的集群版本。
+
+### 12.4 复现命令
+
+```bash
+cd swarm-code
+export ROS_LOG_DIR=/tmp/cafuzz_ros_log ROS_HOME=/tmp/cafuzz_ros_home
+mkdir -p "$ROS_LOG_DIR" "$ROS_HOME"
+
+# 3 机标定（写 ../result-swarm/baseline_map2_walls_s3.json）
+python3 run_swarm_fuzz.py --map map2_walls_s3 --calibrate 10
+
+# 10 seed 小规模
+for s in $(seq 0 9); do
+  python3 run_swarm_fuzz.py --map map2_walls_s3 --seed $s --iters 5 --backtrack 2
+done
+
+# 前端
+cd .. && python3 -m http.server 8000
+# 单机 http://localhost:8000/ControlPannel/index.html
+# 集群 http://localhost:8000/ControlPannel/swarm.html
 ```

@@ -1,6 +1,6 @@
 # 规划器风险指标规范（EGO-Planner Fuzzing）
 
-版本：**v1.1**　日期：2026-12-16　状态：生效，后续算法实现与修改均以本文档为准
+版本：**v1.2-draft**　日期：2026-12-19　状态：单机 v1.1 生效；新增 §8.7 集群（EGO-Swarm 3 机）适配草案
 
 ---
 
@@ -12,7 +12,8 @@
 2. 定位：`L*(t)` 的局部最小值对应最佳插入时刻；
 3. 定量：插入障碍的长度直接由指标给出 `L = β·L*(t*)`，无需预设 L。
 
-不适用范围：多机协同、动态障碍、非 EGO 类规划器（需重新标定参数，见第 6 节）。**只做二维（水平面）fuzz，不引入 z 维。**
+不适用范围：动态障碍、非 EGO 类规划器（需重新标定参数，见第 6 节）。**只做二维（水平面）fuzz，不引入 z 维。**
+单机部分（§1–§8.6）仍适用于 EGO-Planner；多机协同（EGO-Swarm 3 机）适配见 **§8.7**，复用同一 `L*` 定义，只扩展候选聚合、可行性门限、回退与失败判定。
 
 **设计原则（重要）**：指标是**临界宽度 L\***（米），是障碍长度的**输出**而非输入。因果顺序为：先逐时刻计算 L\*，再选时刻，最后用 L\* 确定插入长度。所有修正项作用在几何量（时间、距离）上，不做加权求和。
 
@@ -495,6 +496,12 @@ for i = 1..N_fb:
 | `N_fb` | 同轮候选回退深度（5.6.1） | 0（关闭） | 0–8 |
 | `N_bt` | 上一轮回退次数上限（5.6.2） | 0（关闭） | 0–2 |
 | `t_min_react` | 反应余量下限（5.1） | 0.3 s | 需按规划器标定 |
+| `swarm_size` | 集群规模（§8.7） | 3 | 固定 3（后续可扩展） |
+| `n_abreast` | 设计上需要同时过门的最多机数 | 2 | 2（3 机先后到达） |
+| `d_sep` | 规划器机间中心距目标（EGO-Swarm `swarm_clearance*2`） | 1.0 m | 随算法配置 |
+| `need_swarm` | 集群插入门限（半宽） | `r_s+g_min+(n_abreast−1)·d_sep/2 = 1.0 m` | 由前式导出 |
+| 机间碰撞阈值 | 两机中心距 < 该值判 `drone_drone_collision`（DPFuzzer `SwarmExecutor --clearance` 默认） | 0.30 m | 随算法/机体 |
+| 静态障碍碰撞阈值 | 单机中心到障碍表面 < 该值判 `obstacle_collision` | 0.15 m | 与单机一致 |
 
 已标定的场景相关事实（用于设定默认值）：
 
@@ -523,6 +530,10 @@ flags(INVALID/NO_HIT/STOPPABLE)
 插入级记录（每次插墙）：`k, rank（候选名次，0 起）, mode（local_min/fallback_argmin）, L_easy, L, gap, clearance, bt（是否由回退产生）`；
 campaign 级记录：`stop_reason`（细分 `pool_empty` / `all_infeasible`）、`backtracks[]`；
 轮次级记录：`verify` 字段已随"出现即判定"取消（v1.1），不再记录重放结果。
+
+集群（§8.7）额外字段：`swarm_size`、`need_swarm`、`d_sep`；插入记录增加 `bt`（是否由回退产生）与 `drone`（选中/插入目标机）；
+每轮 `series` 变成 3 条数组（按 `drone_id` 0/1/2）；`info` 增加 `selected_drone` 与每机 `{mode, tau_scene, eps, n_valid, n_total, min_L}`；
+`trajs` 为 3 条轨迹；`planner_status/oracle_kind/failed_drones/drones_meta` 记录每机状态；`backtracks[]` 增加 `drone` 字段。
 
 ---
 
@@ -669,6 +680,97 @@ campaign 级记录：`stop_reason`（细分 `pool_empty` / `all_infeasible`）�
 4. **seed 分片**：`worker_i` 只跑 `seed ≡ i (mod W)`，每个 seed 只跑一次、只由一个 worker 产出，避免重复与覆盖；
 5. **失败重试一次即可**：`roscore did not start` 是基础设施抖动，重试 1 次；仍失败则记为 `infra_failed` 并在统计时分母中剔除（不记为无检出）。
 
+### 8.7 集群适配（EGO-Swarm，3 机，v1.2-draft）
+
+本节描述单机协议（§1–§8.6）在 EGO-Swarm 3 机上的扩展。**单机 v1.1 的 L* 定义、30 Hz 采样、出现即判定均不变**；只扩展聚合、可行性、回退和失败判定。
+
+#### 8.7.1 场景与地图
+
+- 地图：`map-swarm/map2_walls_s3.json`，沿用 `map2_walls` 的两道竖直固定墙，沿同一条 S 弯；
+- 第一道墙由 `cy=6.3, hl=3.7` 改为 `cy=6.55, hl=3.45`（保持贴顶），使 `bottleneck_clearance` 由 1.20 m 提升到 **1.50 m**，与第二道门（1.50 m）一致；
+- 3 机三角形队形（边长 1.2 m、朝向 +x、机间中心距目标 1.0 m）：
+
+| drone | start | goal |
+|---|---|---|
+| 0 | (2.993, 8.200) | (17.593, 1.900) |
+| 1 | (1.954, 8.800) | (16.554, 2.500) |
+| 2 | (1.954, 7.600) | (16.554, 1.300) |
+
+- 三机执行同一任务（同一 S 弯），各自到达终点三角形对应顶点。
+
+#### 8.7.2 墙注入与感知
+
+沿用单机方式，**不向 planner 内部地图注入**：`swarm_episode.py` 把基础点云 + 所有 OBB 墙（固定墙 + 插入墙）转为一张全局点云发布到 `/map_generator/global_cloud`；每架无人机各有自己的 `drone_<i>_pcl_render_node`（5 m 深度相机、30 Hz）与 `ego_planner_node`（各自 `GridMap`），墙在进入感知/视线范围时被发现。`L*` 仍按地面真值地图计算（与单机一致）。
+
+#### 8.7.3 每机序列与联合选点
+
+1. 每架无人机独立按 30 Hz 均匀采样、独立计算 `L_easy / L_hard / valid / local_min / tau_local / eps`；
+2. 候选池 = 三机 `valid` 且 `usable` 的样本并集；
+3. 排序 key（确定性 tie-break）：
+   `(0 if (本机 mode=local_min 且 s.local_min) else 1, L_easy, drone_id, t, 原始索引)`；
+4. `min_L = min_i min_s L_easy`（三机联合最小）；若无任何候选则记为 `pool_empty`（联合池为空）或 `all_infeasible`（候选均不可插入）；
+5. 统计口径：`L_easy_swarm` 与单机历史**不可直接比较**（3 倍样本取 min 系统性偏小）；记录每机 `min_L` 与 `selected_drone` 用于检查偏置。
+
+#### 8.7.4 集群可行性门限
+
+- 插入动作空间门限：
+
+  `need_swarm = r_s + g_min + (n_abreast − 1) · d_sep / 2`
+
+  默认 `r_s=0.30, g_min=0.20, n_abreast=2, d_sep=1.0`（EGO-Swarm `swarm_clearance*2`）→ **need_swarm = 1.00 m（半宽，全宽 2.0 m）**；
+- `bottleneck_clearance` 对每架 `start→goal` 各算一次并取最小值；插入后若该值 < `need_swarm`，二分缩短墙长（下界为 `l_min=0.5`，不以 0.2 为下界）；仍不可行则该候选不可行；
+- `blocked` 闸门（保留单机口径）：若某架 `start→goal` 瓶颈 < `r_s+g_min=0.5 m`，该架失败记 `blocked` 而非 oracle；
+- 地图设计假设：一般不会 3 机并排过门（先后到达）；1.0 m 门限对 3 机并排不足，若实测出现 3 机同时入门的拥挤，需进一步加宽或调整起点时序。
+
+#### 8.7.5 回退（A~ 集群版）与 k=0
+
+- 第 k 轮联合候选全部不可行 → 撤销 wall k−1 → 复用第 k−1 轮三机已存序列 → 联合重新排序 → 从上一轮实际插入候选的 `rank+1` 开始扫描，取第一个通过 `need_swarm` 的候选；
+- 扫完仍无候选 → `no_candidate`（最多 `N_bt=2` 次回退，与单机一致；墙数 = 轮数预算语义不变）；
+- **k=0 随机墙**：随机选一架无人机（均匀）+ 其 clean 轨迹弧长 [15%,85%] 均匀采样 + 朝向取切线；若该候选过不了 `need_swarm` 则**继续随机重抽（最多 40 次）**直至插入成功，全部失败才 `no_candidate`；若已插入的 k=0 随机墙被撤销，在 clean-map 三机序列/轨迹上**重抽随机墙**（不新增 episode）；随机墙不得落在任何一架起点/终点 1.0 m 邻域内。
+
+#### 8.7.6 失败判定与 episode 结束
+
+| 结果 | 判据/来源 | 代码默认 |
+|---|---|---|
+| `obstacle_collision` | 某机中心到最近静态障碍 < 0.15 m | `dp_detector.py COLLISION_THRESHOLD=0.15` |
+| `drone_drone_collision` | 任意两机中心距 < 0.30 m | `dp_swarm_executor.py clearance=0.30`（`dp_run_swarm.py --clearance` 默认） |
+| `immobility` | 某机速度 < 0.1 m/s 持续 > 10 s | 同单机 |
+| `timeout` | 到达标定时间仍有未到达的机 | 标定 `2×mean` |
+
+- **任意一架失败即 oracle**，且**失败即停**（立即终止 episode）；机间碰撞单独统计类别，但仍计入 oracle；
+- 到达的无人机原地悬停，**继续作为静态障碍参与机间距离检查**，直到所有 3 架到达；全部到达才记 `reached`；
+- 规划器/仿真基础设施退出、无 odom 等记 `error`，由上层重试/剔除；
+- 超时在 3 机 clean map 上重标定：`timeout = 2 × mean(t_all_reach)`。
+
+#### 8.7.7 代码与数据隔离
+
+- `swarm-code/` 是单机 `code/` 的完整独立副本（不 import `code/`），新增 `swarm_episode.py`（3 机子进程执行器）、`swarm_adapter.py`（`SwarmPlanner`）、`swarm_fuzz.py`（集群 fuzz 主循环）、`run_swarm_fuzz.py`、`swarm_planner_stub.py`；
+- `map-swarm/` 存放集群地图；`result-swarm/` 存放结果与索引（`.gitignore` 忽略非 baseline JSON）；
+- 前端：`ControlPannel/index.html`（单机）与 `ControlPannel/swarm.html`（集群，三机 L*(t) 曲线/轨迹/插入墙/历史），共用同一 HTTP 服务与样式，头部互链。
+
+#### 8.7.8 复现命令与当前状态
+
+```bash
+cd swarm-code
+export ROS_LOG_DIR=/tmp/cafuzz_ros_log ROS_HOME=/tmp/cafuzz_ros_home
+mkdir -p "$ROS_LOG_DIR" "$ROS_HOME"
+
+# 1) 3 机 clean map 标定（写入 ../result-swarm/baseline_map2_walls_s3.json）
+python3 run_swarm_fuzz.py --map map2_walls_s3 --calibrate 10
+
+# 2) 3 机 campaign（默认 A~，N_bt=2）
+python3 run_swarm_fuzz.py --map map2_walls_s3 --seed 0 --iters 30 --backtrack 2
+
+# 3) 前端（项目根目录）
+python3 -m http.server 8000   # http://localhost:8000/ControlPannel/swarm.html
+```
+
+- 首次真实 clean-map 标定：3 架全部到达，耗时 38.5 s，`timeout=76.9 s`，`min_swarm_distance=0.767 m`，`min_distance=0.169 m`（**接近 0.15 m 阈值，需多轮标定确认基线稳定性**）；
+- 首次真实 campaign（seed 0, iters=2）：k=0、k=1 均 `reached`，k=0 随机墙与 k=1 指标墙插入正常，结果写入 `result-swarm/`；
+- **10 seed × 3 轮小规模（A~，v1.2-draft，2026-12-19）**：oracle **8/10**（障碍碰撞 5、机间碰撞 2、timeout 1），`max_iters` 2/10，`no_candidate`/`blocked`/`baseline_failed` 0；平均墙数 1.70、平均迭代 2.50；详见 `EXPERIMENTS.md` §12.3；
+- k=0 随机墙已加入“过不了 `need_swarm` 就继续重抽（最多 40 次）”，避免把随机抽到不可行点直接判 `no_candidate`；
+- 待补：更充分的 `--calibrate 10` 基线标定、100 seed × 30 轮正式集群实验、集群版 §8 三项检验（当前 `test_metric.py` 仅单机 9 项）。
+
 ---
 
 ## 9. 不变量与单元测试
@@ -709,6 +811,7 @@ campaign 级记录：`stop_reason`（细分 `pool_empty` / `all_infeasible`）�
 | v0.9 | 2026-12-12 | **可行性约束与闸门**：新增 `g_min`，插入长度以全局可行性校验为准（瓶颈 ≥ `r_s+g_min`，不足则缩短），避免"插入即封路"；oracle 前增加全局最宽路径检查，瓶颈 `< r_s + g_min` 判 `blocked`（不可行）且不计入规划失败；第一轮改为沿轨迹弧长均匀取随机时刻 |
 | v1.0 | 2026-12-15 | **回退算子与消融设计**：新增 §5.6 两个候选回退算子（同轮 `N_fb` / 上一轮 `N_bt`）及其预算语义与护栏；明确 `no_candidate` 细分 `pool_empty` / `all_infeasible`；补充 `L*≤0` 的两类成因实测（97% 为时间不足）；新增 §8.3 四臂 2×2 消融矩阵、§8.4 复现性前提、§8.5 扩展实验；参数表新增 `N_fb / N_bt / t_min_react` |
 | v1.1 | 2026-12-16 | **采样简化 + 出现即判定 + 云上要求**：① §4.1 采样由"感知事件驱动"改为**30 Hz 均匀采样**（实测 `sensing_rate/rate_odom/estimation_rate` 均为 30.0，轨迹本身 30 Hz），删除可见栅格/射线投射逻辑，参数 `vis_cell/vis_new/replan_dist` 移除，新增 `sense_rate`；② 修正窗口 `n` 由"重规划事件数"改为**帧数**，默认 3 → **30 帧（≈1.0 s）**以保持物理时窗不变；③ §5.5 取消同图重放复核，改为**出现即判定**（单次失败即检出），移除 `replay_n/replay_fail_min` 与 `verify` 字段，检出率变为上界口径；④ §5.6 标记 **A~（`N_bt=2`）为选定策略**；⑤ 新增 §8.6 云端批量实验资源与依赖要求 |
+| v1.2-draft | 2026-12-19 | **EGO-Swarm 3 机集群适配**：新增 §8.7（`map2_walls_s3` 第一道墙削至 clearance 1.5 m、三角形队形、三机各一条 L*(t) 序列联合排序、`need_swarm=1.0 m`、A~ 回退/k=0 重抽、任意机失败即 oracle 且机间碰撞单列、到达机悬停算静态障碍、`swarm-code/` 独立副本、`result-swarm/` 与 `ControlPannel/swarm.html`）；参数表新增 `swarm_size / n_abreast / d_sep / need_swarm / 机间碰撞阈值`；数据契约新增集群字段 |
 
 **变更流程**：任何公式、参数默认值、触发规则的修改，必须同时更新本表、第 6 节参数表，并在第 8 节的三项检验上重跑；未通过检验的修改不得合入。
 

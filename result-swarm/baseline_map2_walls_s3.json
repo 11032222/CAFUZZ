@@ -1,0 +1,14 @@
+{
+  "created_at": "2026-12-19 01:26:33",
+  "map": "map2_walls_s3",
+  "swarm_size": 3,
+  "runs": 1,
+  "reached": 1,
+  "durations": [
+    38.46230983734131
+  ],
+  "fails": [],
+  "mean": 38.46230983734131,
+  "min_swarm_distance": 0.7671009389850684,
+  "timeout": 76.92461967468262
+}
